@@ -6,9 +6,10 @@ import android.os.Handler
 import android.os.Looper
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.BitmapFactory
+import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.*
 import android.text.Editable
 import android.text.TextWatcher
@@ -27,19 +28,28 @@ class MainActivity : Activity() {
     private lateinit var miniTitle: TextView
     private lateinit var miniArtist: TextView
     private lateinit var playButton: TextView
-    private lateinit var searchBox: EditText
-    private val executor = Executors.newSingleThreadExecutor()
+    private val executor = Executors.newFixedThreadPool(3)
     private val handler = Handler(Looper.getMainLooper())
-    private val tracks = mutableListOf<Track>()
-    private var current = -1
+    private val liked = linkedMapOf<String, Track>()
+    private var currentTrack: Track? = null
     private var page = "Home"
 
     data class Track(val title: String, val artist: String, val image: String, val preview: String)
 
+    private val bg = Color.rgb(17, 17, 17)
+    private val panel = Color.rgb(31, 31, 31)
+    private val white = Color.WHITE
+    private val muted = Color.rgb(175, 175, 175)
+    private val pink = Color.rgb(235, 55, 135)
+    private val green = Color.rgb(0, 115, 91)
+    private val blue = Color.rgb(45, 72, 165)
+    private val purple = Color.rgb(125, 0, 210)
+    private val orange = Color.rgb(117, 48, 14)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.rgb(248,245,239)
-        window.navigationBarColor = Color.rgb(239,233,223)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
         window.decorView.systemUiVisibility = 0
         player = ExoPlayer.Builder(this).build()
         buildApp()
@@ -48,160 +58,211 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun text(value: String, size: Float, color: Int = Color.rgb(55,43,36), bold: Boolean = false): TextView {
-        return TextView(this).apply {
+    private fun text(value: String, size: Float, color: Int = white, bold: Boolean = false): TextView =
+        TextView(this).apply {
             text = value
             textSize = size
             setTextColor(color)
             if (bold) setTypeface(null, Typeface.BOLD)
+            includeFontPadding = false
         }
+
+    private fun shape(color: Int, radius: Int = 14, stroke: Int = 0): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+            if (stroke != 0) setStroke(dp(1), stroke)
+        }
+
+    private fun gap(height: Int) {
+        content.addView(View(this), LinearLayout.LayoutParams(1, dp(height)))
     }
 
     private fun buildApp() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(248,245,239))
-        }
-        content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(12))
+            setBackgroundColor(bg)
         }
         val scroll = ScrollView(this).apply {
             isFillViewport = true
-            addView(content)
+            clipToPadding = false
         }
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            setBackgroundColor(bg)
+        }
+        scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val mini = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(8))
-            setBackgroundColor(Color.rgb(232,224,211))
+            setPadding(dp(10), dp(8), dp(12), dp(8))
+            background = shape(orange, 13)
         }
-        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        miniTitle = text("Choose a song", 14f, Color.rgb(55,43,36), true)
-        miniArtist = text("EyeMusic", 11f, Color.rgb(130,112,96))
-        info.addView(miniTitle)
-        info.addView(miniArtist)
-        mini.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-        playButton = text("▶", 25f, Color.rgb(55,43,36), true)
-        playButton.setOnClickListener { togglePlayback() }
-        mini.addView(playButton)
+        val art = TextView(this).apply {
+            text = "♫"
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(white)
+            background = shape(Color.rgb(160, 91, 45), 9)
+        }
+        mini.addView(art, LinearLayout.LayoutParams(dp(46), dp(46)))
+        val details = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, 0, 0)
+        }
+        miniTitle = text("Choose a song", 13f, white, true)
+        miniArtist = text("Discover music on EyeMusic", 11f, Color.rgb(225, 205, 190))
+        details.addView(miniTitle)
+        details.addView(View(this), LinearLayout.LayoutParams(1, dp(4)))
+        details.addView(miniArtist)
+        mini.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+        playButton = text("▶", 23f, white, true).apply {
+            gravity = Gravity.CENTER
+            setOnClickListener { togglePlayback() }
+        }
+        mini.addView(playButton, LinearLayout.LayoutParams(dp(42), dp(46)))
         mini.setOnClickListener { showPlayer() }
-        root.addView(mini, LinearLayout.LayoutParams(-1, dp(58)))
+        val miniWrap = LinearLayout(this).apply {
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setBackgroundColor(bg)
+            addView(mini, LinearLayout.LayoutParams(-1, dp(62)))
+        }
+        root.addView(miniWrap)
 
         val nav = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.rgb(239,233,223))
+            setPadding(dp(4), dp(5), dp(4), dp(6))
+            setBackgroundColor(Color.BLACK)
         }
-        listOf("⌂\nHome", "⌕\nSearch", "▤\nLibrary").forEach { item ->
-            val b = text(item, 12f, Color.rgb(130,112,96), true)
-            b.gravity = Gravity.CENTER
-            b.setPadding(0, dp(9), 0, dp(8))
-            b.setOnClickListener {
-                when (item.substringAfter("\n")) {
-                    "Home" -> showHome()
-                    "Search" -> showSearch()
-                    else -> showLibrary()
+        listOf("⌂" to "Home", "⌕" to "Search", "▥" to "Your Library", "+" to "Create").forEach { item ->
+            val cell = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setOnClickListener {
+                    when (item.second) {
+                        "Home" -> showHome()
+                        "Search" -> showSearch()
+                        "Your Library" -> showLibrary()
+                        else -> showCreate()
+                    }
                 }
             }
-            nav.addView(b, LinearLayout.LayoutParams(0, dp(58), 1f))
+            cell.addView(text(item.first, 25f, if (page == item.second) white else muted, true).apply {
+                gravity = Gravity.CENTER
+            })
+            cell.addView(text(item.second, 10f, if (page == item.second) white else muted).apply {
+                gravity = Gravity.CENTER
+            })
+            nav.addView(cell, LinearLayout.LayoutParams(0, dp(52), 1f))
         }
         root.addView(nav)
         setContentView(root)
     }
 
-    private fun heading(value: String) {
-        content.addView(text(value, 25f, Color.rgb(55,43,36), true).apply {
-            setPadding(0, dp(10), 0, dp(16))
-        })
+    private fun header(title: String, subtitle: String? = null) {
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val avatar = TextView(this).apply {
+            text = "E"
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.BLACK)
+            background = shape(pink, 40)
+        }
+        row.addView(avatar, LinearLayout.LayoutParams(dp(42), dp(42)))
+        row.addView(text(title, 27f, white, true).apply {
+            setPadding(dp(13), 0, 0, 0)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(text("◉", 25f, white, true))
+        content.addView(row)
+        if (subtitle != null) {
+            content.addView(text(subtitle, 13f, muted).apply { setPadding(dp(55), dp(5), 0, 0) })
+        }
+        gap(22)
     }
 
-    private fun section(value: String) {
-        content.addView(text(value, 19f, Color.rgb(55,43,36), true).apply {
-            setPadding(0, dp(20), 0, dp(12))
-        })
+    private fun section(title: String, action: String? = null, click: (() -> Unit)? = null) {
+        val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        row.addView(text(title, 19f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+        if (action != null) row.addView(text(action, 12f, muted, true).apply { setOnClickListener { click?.invoke() } })
+        content.addView(row)
+        gap(12)
     }
 
     private fun showHome() {
         page = "Home"
         content.removeAllViews()
-        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        top.addView(text("EyeMusic", 29f, Color.rgb(125,82,60), true), LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(text("♫", 28f, Color.rgb(55,43,36), true))
-        content.addView(top)
-        content.addView(text("Good music. Good mood.", 14f, Color.rgb(130,112,96)).apply {
-            setPadding(0, dp(5), 0, dp(18))
-        })
-        section("Made for you")
-        val cards = listOf("Chill", "Pop Hits", "Focus", "Love Songs")
+        header("Good evening")
+        section("Made for your mood")
+        val cards = listOf(
+            "Daily Mix" to pink, "Chill vibes" to green,
+            "Top hits" to blue, "Love songs" to purple
+        )
         cards.chunked(2).forEach { pair ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            pair.forEachIndexed { index, name ->
-                val tile = TextView(this).apply {
-                    text = "♫   $name"
-                    textSize = 15f
-                    typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(Color.rgb(55,43,36))
+            pair.forEachIndexed { index, entry ->
+                val tile = LinearLayout(this).apply {
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(12), 0, dp(8), 0)
-                    setBackgroundColor(listOf(Color.rgb(83,52,112), Color.rgb(30,90,85), Color.rgb(70,70,70), Color.rgb(120,55,70))[cards.indexOf(name)])
-                    setOnClickListener { showSearch(name) }
+                    setPadding(dp(12), dp(10), dp(8), dp(10))
+                    background = shape(entry.second, 9)
+                    setOnClickListener { showSearch(entry.first) }
                 }
-                val lp = LinearLayout.LayoutParams(0, dp(66), 1f)
-                if (index == 0) lp.marginEnd = dp(8) else lp.marginStart = dp(8)
+                tile.addView(text("♫", 22f, white, true))
+                tile.addView(text(entry.first, 14f, white, true).apply {
+                    setPadding(dp(8), 0, 0, 0)
+                    maxLines = 2
+                })
+                val lp = LinearLayout.LayoutParams(0, dp(76), 1f)
+                if (index == 0) lp.marginEnd = dp(5) else lp.marginStart = dp(5)
                 row.addView(tile, lp)
             }
             content.addView(row)
-            content.addView(View(this), LinearLayout.LayoutParams(1, dp(9)))
+            gap(9)
         }
-        section("Popular music previews")
-        addTrackSearch("The Weeknd")
+        section("Jump back in", "See all") { showLibrary() }
+        val recent = liked.values.toList().take(4)
+        if (recent.isEmpty()) {
+            content.addView(text("Your favourite songs will show up here.", 13f, muted))
+        } else recent.forEachIndexed { i, track -> addTrackRow(content, track, i) }
         section("Discover music")
-        addTrackSearch("Arijit Singh")
-        addTrackSearch("Taylor Swift")
-    }
-
-    private fun addTrackSearch(query: String) {
-        val row = LinearLayout(this).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(5), 0, dp(5))
+        listOf("Arijit Singh", "The Weeknd", "Taylor Swift", "Bollywood Hits").forEach { q ->
+            val row = LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(2), dp(10), dp(2), dp(10))
+                setOnClickListener { showSearch(q) }
+            }
+            row.addView(text("♫", 22f, pink, true))
+            row.addView(text(q, 14f, white, true).apply { setPadding(dp(12), 0, 0, 0) },
+                LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(text("›", 24f, muted))
+            content.addView(row)
         }
-        row.addView(text("♫   $query", 15f, Color.rgb(55,43,36), true), LinearLayout.LayoutParams(0, dp(48), 1f))
-        val button = TextView(this).apply {
-            text = "Explore  ›"
-            textSize = 13f
-            setTextColor(Color.rgb(125,82,60))
-            setOnClickListener { showSearch(query) }
-        }
-        row.addView(button)
-        content.addView(row)
     }
 
     private fun showSearch(initial: String = "") {
         page = "Search"
         content.removeAllViews()
-        heading("Search")
-        searchBox = EditText(this).apply {
-            hint = "What do you want to listen to?"
-            textSize = 15f
+        header("Search")
+        val box = EditText(this).apply {
+            hint = "⌕   What do you want to listen to?"
+            textSize = 16f
             setSingleLine(true)
-            setTextColor(Color.rgb(55,43,36))
-            setHintTextColor(Color.rgb(130,112,96))
-            setPadding(dp(14), 0, dp(14), 0)
-            setBackgroundColor(Color.rgb(55,43,36))
+            setTextColor(Color.BLACK)
             setHintTextColor(Color.DKGRAY)
-            setTextColor(Color.rgb(239,233,223))
+            setPadding(dp(15), 0, dp(15), 0)
+            background = shape(Color.WHITE, 8)
         }
-        content.addView(searchBox, LinearLayout.LayoutParams(-1, dp(50)))
+        content.addView(box, LinearLayout.LayoutParams(-1, dp(54)))
+        gap(24)
         val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(results)
         fun search(q: String) {
             if (q.isBlank()) return
             results.removeAllViews()
-            results.addView(text("Searching...", 14f, Color.rgb(130,112,96)).apply {
-                setPadding(0, dp(18), 0, dp(12))
-            })
+            results.addView(text("Searching…", 13f, muted))
             executor.execute {
                 try {
                     val encoded = URLEncoder.encode(q, "UTF-8")
@@ -210,100 +271,137 @@ class MainActivity : Activity() {
                     connection.readTimeout = 10000
                     val data = connection.inputStream.bufferedReader().use { it.readText() }
                     connection.disconnect()
-                    val json = JSONObject(data)
-                    val array = json.getJSONArray("results")
+                    val array = JSONObject(data).getJSONArray("results")
                     val found = mutableListOf<Track>()
                     for (i in 0 until array.length()) {
                         val item = array.getJSONObject(i)
                         val preview = item.optString("previewUrl")
-                        if (preview.isNotBlank()) {
-                            found.add(Track(
-                                item.optString("trackName", "Unknown"),
-                                item.optString("artistName", "Unknown artist"),
-                                item.optString("artworkUrl100", ""),
-                                preview
-                            ))
-                        }
+                        if (preview.isNotBlank()) found.add(Track(
+                            item.optString("trackName", "Unknown"),
+                            item.optString("artistName", "Unknown artist"),
+                            item.optString("artworkUrl100", "").replace("100x100", "300x300"),
+                            preview
+                        ))
                     }
                     handler.post {
                         results.removeAllViews()
-                        if (found.isEmpty()) {
-                            results.addView(text("No previews found. Try another search.", 14f, Color.rgb(130,112,96)))
-                        } else {
-                            tracks.clear()
-                            tracks.addAll(found)
-                            found.forEachIndexed { index, track -> addResult(results, track, index) }
+                        if (found.isEmpty()) results.addView(text("No previews found. Try another search.", 13f, muted))
+                        else {
+                            results.addView(text("${found.size} SONG PREVIEWS", 11f, muted, true))
+                            found.forEachIndexed { i, track -> addTrackRow(results, track, i) }
                         }
                     }
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     handler.post {
                         results.removeAllViews()
-                        results.addView(text("Couldn't load results. Check your internet and try again.", 14f, Color.rgb(130,112,96)))
+                        results.addView(text("Couldn't load results. Check your internet connection.", 13f, muted))
                     }
                 }
             }
         }
         var last = ""
-        searchBox.addTextChangedListener(object : TextWatcher {
+        box.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val q = s?.toString()?.trim() ?: ""
                 if (q.length >= 2 && q != last) {
                     last = q
-                    handler.removeCallbacksAndMessages("search")
-                    handler.postDelayed({ search(q) }, 600)
+                    handler.postDelayed({ search(q) }, 450)
                 }
             }
             override fun afterTextChanged(s: Editable?) {}
         })
         if (initial.isNotBlank()) {
-            searchBox.setText(initial)
+            box.setText(initial)
             search(initial)
         } else {
             section("Browse all")
-            listOf("Bollywood", "Pop", "Hip-Hop", "Romantic", "Workout", "Chill").forEach { genre ->
-                val item = text("♫   $genre", 16f, Color.rgb(55,43,36), true).apply {
-                    setPadding(dp(14), dp(15), 0, dp(15))
-                    setBackgroundColor(Color.rgb(235,228,216))
-                    setOnClickListener { searchBox.setText(genre) }
+            val categories = listOf("Music" to pink, "Podcasts" to green, "Audiobooks" to blue,
+                "Live Events" to purple, "Home of I-Pop" to Color.rgb(30, 55, 105))
+            categories.forEach { item ->
+                val card = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(16), 0, dp(12), 0)
+                    background = shape(item.second, 9)
+                    setOnClickListener { box.setText(item.first) }
                 }
-                val lp = LinearLayout.LayoutParams(-1, dp(54))
-                lp.bottomMargin = dp(8)
-                results.addView(item, lp)
+                card.addView(text(item.first, 18f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+                card.addView(text("♫", 35f, white, true))
+                val lp = LinearLayout.LayoutParams(-1, dp(105))
+                lp.bottomMargin = dp(13)
+                results.addView(card, lp)
             }
         }
     }
 
-    private fun addResult(parent: LinearLayout, track: Track, index: Int) {
+    private fun addTrackRow(parent: LinearLayout, track: Track, index: Int) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(9), 0, dp(9))
+            setPadding(0, dp(8), 0, dp(8))
         }
-        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        info.addView(text(track.title, 14f, Color.rgb(55,43,36), true))
-        info.addView(text(track.artist + "  •  Preview", 12f, Color.rgb(130,112,96)))
-        row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-        row.addView(text("▶", 22f, Color.rgb(125,82,60), true).apply {
-            setPadding(dp(12), 0, dp(8), 0)
-            setOnClickListener { playTrack(track, index) }
+        val art = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = shape(panel, 7)
+            clipToOutline = true
+            setImageDrawable(shape(panel, 7))
+        }
+        row.addView(art, LinearLayout.LayoutParams(dp(54), dp(54)))
+        loadArtwork(track.image, art)
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), 0, dp(4), 0)
+        }
+        info.addView(text(track.title, 14f, white, true).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         })
-        row.setOnClickListener { playTrack(track, index) }
+        info.addView(View(this), LinearLayout.LayoutParams(1, dp(5)))
+        info.addView(text(track.artist + "  ·  Preview", 11f, muted).apply { maxLines = 1 })
+        row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(text(if (liked.containsKey(track.preview)) "♥" else "＋", 23f, white, true).apply {
+            gravity = Gravity.CENTER
+            setOnClickListener {
+                if (liked.containsKey(track.preview)) liked.remove(track.preview) else liked[track.preview] = track
+                text = if (liked.containsKey(track.preview)) "♥" else "＋"
+                Toast.makeText(this@MainActivity, if (liked.containsKey(track.preview)) "Saved to library" else "Removed from library", Toast.LENGTH_SHORT).show()
+            }
+        }, LinearLayout.LayoutParams(dp(38), dp(48)))
+        row.addView(text("▶", 18f, white, true).apply {
+            gravity = Gravity.CENTER
+            setOnClickListener { playTrack(track) }
+        }, LinearLayout.LayoutParams(dp(34), dp(48)))
+        row.setOnClickListener { playTrack(track) }
         parent.addView(row)
-        parent.addView(View(this).apply { setBackgroundColor(Color.rgb(48,48,48)) }, LinearLayout.LayoutParams(-1, dp(1)))
+        parent.addView(View(this).apply { setBackgroundColor(Color.rgb(45, 45, 45)) },
+            LinearLayout.LayoutParams(-1, dp(1)))
     }
 
-    private fun playTrack(track: Track, index: Int) {
+    private fun loadArtwork(url: String, target: ImageView) {
+        if (url.isBlank()) return
+        executor.execute {
+            try {
+                val connection = URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout = 7000
+                connection.readTimeout = 7000
+                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                connection.disconnect()
+                if (bitmap != null) handler.post { target.setImageBitmap(bitmap) }
+            } catch (_: Exception) { }
+        }
+    }
+
+    private fun playTrack(track: Track) {
         try {
-            current = index
+            currentTrack = track
             player.setMediaItem(MediaItem.fromUri(track.preview))
             player.prepare()
             player.play()
             miniTitle.text = track.title
-            miniArtist.text = track.artist + " • Preview"
+            miniArtist.text = track.artist + " · Preview"
             playButton.text = "Ⅱ"
             Toast.makeText(this, "Playing preview", Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             Toast.makeText(this, "Unable to play this preview", Toast.LENGTH_SHORT).show()
         }
     }
@@ -315,47 +413,122 @@ class MainActivity : Activity() {
         } else if (player.mediaItemCount > 0) {
             player.play()
             playButton.text = "Ⅱ"
-        } else {
-            showSearch()
-        }
+        } else showSearch()
     }
 
     private fun showPlayer() {
+        page = "Player"
         content.removeAllViews()
-        heading("Now Playing")
-        content.addView(text("♫", 100f, Color.rgb(125,82,60), true).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(50), 0, dp(40))
+        val top = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(24))
+        }
+        top.addView(text("⌄", 30f, white, true), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(text("PLAYING FROM EYEMUSIC", 10f, muted, true))
+        top.addView(text("⋮", 25f, white, true).apply { setPadding(dp(20), 0, 0, 0) })
+        content.addView(top)
+        val track = currentTrack
+        val art = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = shape(panel, 10)
+            clipToOutline = true
+            setImageDrawable(shape(panel, 10))
+        }
+        val wrap = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        wrap.addView(art, LinearLayout.LayoutParams(dp(300), dp(300)))
+        content.addView(wrap)
+        if (track != null) loadArtwork(track.image, art)
+        gap(28)
+        val info = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val labels = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        labels.addView(text(track?.title ?: "Choose a song", 20f, white, true).apply { maxLines = 1 })
+        labels.addView(View(this), LinearLayout.LayoutParams(1, dp(5)))
+        labels.addView(text(track?.artist ?: "Discover music", 14f, muted))
+        info.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+        info.addView(text(if (track != null && liked.containsKey(track.preview)) "♥" else "＋", 29f, white, true).apply {
+            setOnClickListener {
+                if (track != null) {
+                    if (liked.containsKey(track.preview)) liked.remove(track.preview) else liked[track.preview] = track
+                    text = if (liked.containsKey(track.preview)) "♥" else "＋"
+                }
+            }
         })
-        content.addView(miniTitle.let { text(it.text.toString(), 22f, Color.rgb(55,43,36), true) }.apply { gravity = Gravity.CENTER })
-        content.addView(miniArtist.let { text(it.text.toString(), 14f, Color.rgb(130,112,96)) }.apply { gravity = Gravity.CENTER })
+        content.addView(info)
+        gap(20)
+        val seek = SeekBar(this).apply {
+            max = 100
+            progress = 0
+            isEnabled = false
+            progressTintList = android.content.res.ColorStateList.valueOf(white)
+            thumbTintList = android.content.res.ColorStateList.valueOf(white)
+        }
+        content.addView(seek)
+        val times = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        times.addView(text("Preview", 11f, muted), LinearLayout.LayoutParams(0, -2, 1f))
+        times.addView(text("30 sec approx.", 11f, muted))
+        content.addView(times)
         val controls = LinearLayout(this).apply {
             gravity = Gravity.CENTER
-            setPadding(0, dp(30), 0, dp(20))
+            setPadding(0, dp(26), 0, dp(24))
         }
-        val play = text(if (player.isPlaying) "Ⅱ" else "▶", 42f, Color.rgb(125,82,60), true)
-        play.setOnClickListener {
-            togglePlayback()
-            play.text = if (player.isPlaying) "Ⅱ" else "▶"
-        }
-        controls.addView(play)
-        content.addView(controls)
-        content.addView(text("These are short music previews provided by Apple iTunes.", 12f, Color.rgb(130,112,96)).apply {
+        val play = TextView(this).apply {
+            text = if (player.isPlaying) "Ⅱ" else "▶"
+            textSize = 29f
             gravity = Gravity.CENTER
-        })
+            setTextColor(Color.BLACK)
+            background = shape(white, 40)
+            setOnClickListener {
+                togglePlayback()
+                text = if (player.isPlaying) "Ⅱ" else "▶"
+            }
+        }
+        controls.addView(play, LinearLayout.LayoutParams(dp(72), dp(72)))
+        content.addView(controls)
+        content.addView(text("Apple iTunes short preview", 11f, muted).apply { gravity = Gravity.CENTER })
     }
 
     private fun showLibrary() {
-        page = "Library"
+        page = "Your Library"
         content.removeAllViews()
-        heading("Your Library")
-        content.addView(text("Your music will appear here as you discover and play tracks.", 15f, Color.rgb(130,112,96)))
+        header("Your Library")
+        val filters = TextView(this).apply {
+            text = "  Playlists  "
+            textSize = 13f
+            setTextColor(white)
+            background = shape(panel, 24)
+            setPadding(dp(12), dp(9), dp(12), dp(9))
+        }
+        content.addView(filters, LinearLayout.LayoutParams(-2, -2))
+        gap(22)
+        section("Recently saved")
+        if (liked.isEmpty()) {
+            content.addView(text("♡", 55f, pink, true).apply { gravity = Gravity.CENTER })
+            gap(10)
+            content.addView(text("Your liked songs will appear here.", 14f, muted).apply { gravity = Gravity.CENTER })
+            gap(16)
+            content.addView(text("FIND MUSIC  →", 12f, white, true).apply {
+                gravity = Gravity.CENTER
+                setOnClickListener { showSearch() }
+            })
+        } else liked.values.toList().forEachIndexed { i, track -> addTrackRow(content, track, i) }
+    }
+
+    private fun showCreate() {
+        page = "Create"
+        content.removeAllViews()
+        header("Create")
+        content.addView(text("Make EyeMusic yours.", 22f, white, true))
+        gap(10)
+        content.addView(text("Search for songs and save favourites to build your library.", 14f, muted))
+        gap(20)
         val button = TextView(this).apply {
-            text = "Explore music  ›"
-            textSize = 16f
+            text = "＋   Discover music"
+            textSize = 15f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(125,82,60))
-            setPadding(0, dp(25), 0, dp(10))
+            setTextColor(white)
+            gravity = Gravity.CENTER
+            background = shape(pink, 10)
+            setPadding(dp(15), dp(16), dp(15), dp(16))
             setOnClickListener { showSearch() }
         }
         content.addView(button)
