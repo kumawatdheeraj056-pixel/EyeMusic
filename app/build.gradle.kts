@@ -1,4 +1,3 @@
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -24,4 +23,8 @@ android {
         versionCode = 1
         versionName = "1.0"
     }
+}
+
+dependencies {
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
 }
