@@ -7,7 +7,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.*
 
-class MainActivity : Activity() {
+class MainActivityBackup : Activity() {
     private var playing = false
     private lateinit var playButton: Button
     private val songs = listOf("Midnight Dreams", "Soft Focus", "Purple Skies", "Ocean Eyes", "Slow Motion")
